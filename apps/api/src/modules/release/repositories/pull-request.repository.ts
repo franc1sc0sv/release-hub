@@ -8,8 +8,10 @@ import type {
   ITicketLink,
   IReleasePullRequestsPageFilters,
   IPullRequestsPage,
+  IPreparedPullRequest,
 } from '../interfaces/release.interfaces'
 import type { TicketSource } from '../../../common/types/ticket-source.enum'
+import { buildPullRequestChildRows } from '../utils/build-pull-request-child-rows'
 
 const MAX_RELEASE_PULL_REQUESTS_PAGE_LIMIT = 50
 
@@ -137,6 +139,41 @@ export class PullRequestRepository extends IPullRequestRepository {
       include: { commits: true, ticketLinks: true },
     })
     return this.toIPullRequest(row)
+  }
+
+  createManyForRelease = async (
+    releaseId: string,
+    pullRequests: IPreparedPullRequest[],
+    options: { pendingAddition: boolean },
+    tx: TxClient,
+  ): Promise<number> => {
+    if (pullRequests.length === 0) return 0
+
+    const inserted = await tx.pullRequest.createManyAndReturn({
+      data: pullRequests.map((pr) => ({
+        number: pr.number,
+        title: pr.title,
+        body: pr.body,
+        author: pr.author,
+        mergedAt: pr.mergedAt,
+        releaseId,
+        pendingAddition: options.pendingAddition,
+      })),
+      select: { id: true, number: true },
+      skipDuplicates: true,
+    })
+
+    const idByNumber = new Map(inserted.map((row) => [row.number, row.id]))
+    const { commits, ticketLinks } = buildPullRequestChildRows(pullRequests, idByNumber)
+
+    if (commits.length > 0) {
+      await tx.commit.createMany({ data: commits, skipDuplicates: true })
+    }
+    if (ticketLinks.length > 0) {
+      await tx.ticketLink.createMany({ data: ticketLinks })
+    }
+
+    return inserted.length
   }
 
   updateAiFields = async (prId: string, fields: IUpdatePrAiFields, tx: TxClient): Promise<IPullRequest> => {

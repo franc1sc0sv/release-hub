@@ -4,6 +4,7 @@ import type {
   ICreatePullRequestData,
   IReleasePullRequestsPageFilters,
   IPullRequestsPage,
+  IPreparedPullRequest,
 } from './release.interfaces'
 
 export interface IUpdatePrAiFields {
@@ -17,6 +18,15 @@ export abstract class IPullRequestRepository implements IBaseRepository<IPullReq
   abstract findAllByRelease: RepositoryMethod<[releaseId: string], IPullRequest[]>
   abstract findPageByRelease: RepositoryMethod<[filters: IReleasePullRequestsPageFilters], IPullRequestsPage>
   abstract upsert: RepositoryMethod<[data: ICreatePullRequestData], IPullRequest>
+  /**
+   * Inserts the prepared pull requests of a release with their commits and ticket links in three
+   * bulk queries. Pull requests the release already holds are left as they are. Returns how many
+   * pull requests were inserted.
+   */
+  abstract createManyForRelease: RepositoryMethod<
+    [releaseId: string, pullRequests: IPreparedPullRequest[], options: { pendingAddition: boolean }],
+    number
+  >
   abstract assignToFeature: RepositoryMethod<[prId: string, featureId: string], IPullRequest>
   abstract updateAiFields: RepositoryMethod<[prId: string, fields: IUpdatePrAiFields], IPullRequest>
   abstract updateSummary: RepositoryMethod<[prId: string, summary: string, summaryEditedAt: Date | null], IPullRequest>

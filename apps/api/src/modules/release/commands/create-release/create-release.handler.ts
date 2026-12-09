@@ -15,14 +15,12 @@ import type { IProject } from '../../../project/interfaces/project.interfaces'
 import { IGitHubClient } from '../../../integration/interfaces/github-client.interface'
 import type { IGitHubMergedPr } from '../../../integration/interfaces/github-client.interface'
 import { ITicketSource } from '../../../integration/interfaces/ticket-source.abstract'
-import { ITicketLinkRepository } from '../../../integration/interfaces/ticket-link.repository'
 import { IGithubTokenResolver } from '../../../integration/interfaces/github-token-resolver.abstract'
 import { ILinearConnectionRepository } from '../../../linear-auth/interfaces/linear-connection.repository'
 import { decryptToken } from '../../../../common/crypto/token-cipher'
 import { resolveConfidence } from '../../../integration/clients/ticket-confidence'
 import { IReleaseRepository } from '../../interfaces/release.repository'
 import { IPullRequestRepository } from '../../interfaces/pull-request.repository'
-import { ICommitRepository } from '../../interfaces/commit.repository'
 import type {
   ICreateReleasePreparation,
   IPreparedPullRequest,
@@ -52,10 +50,8 @@ export class CreateReleaseHandler extends PreparedCommandHandler<
     private readonly organizationRepository: IOrganizationRepository,
     private readonly releaseRepository: IReleaseRepository,
     private readonly pullRequestRepository: IPullRequestRepository,
-    private readonly commitRepository: ICommitRepository,
     private readonly gitHubClient: IGitHubClient,
     private readonly ticketSource: ITicketSource,
-    private readonly ticketLinkRepository: ITicketLinkRepository,
     private readonly tokenResolver: IGithubTokenResolver,
     private readonly linearConnectionRepository: ILinearConnectionRepository,
   ) {
@@ -121,47 +117,12 @@ export class CreateReleaseHandler extends PreparedCommandHandler<
       tx,
     )
 
-    for (const pr of prepared.pullRequests) {
-      const persistedPr = await this.pullRequestRepository.upsert(
-        {
-          number: pr.number,
-          title: pr.title,
-          body: pr.body,
-          author: pr.author,
-          mergedAt: pr.mergedAt,
-          releaseId: release.id,
-        },
-        tx,
-      )
-
-      for (const commit of pr.commits) {
-        await this.commitRepository.upsert(
-          {
-            pullRequestId: persistedPr.id,
-            sha: commit.sha,
-            message: commit.message,
-            author: commit.author,
-            committedAt: commit.committedAt,
-          },
-          tx,
-        )
-      }
-
-      for (const ticket of pr.ticketLinks) {
-        await this.ticketLinkRepository.upsertForPr(
-          {
-            pullRequestId: persistedPr.id,
-            issueId: ticket.issueId,
-            url: ticket.url,
-            title: ticket.title,
-            description: ticket.description,
-            source: ticket.source,
-            confidence: ticket.confidence,
-          },
-          tx,
-        )
-      }
-    }
+    await this.pullRequestRepository.createManyForRelease(
+      release.id,
+      prepared.pullRequests,
+      { pendingAddition: false },
+      tx,
+    )
 
     events.push(new ReleaseCreatedEvent(release.id, release.projectId, command.userId))
 
