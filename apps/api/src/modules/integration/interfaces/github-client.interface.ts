@@ -184,10 +184,10 @@ export abstract class IGitHubClient {
 
   abstract getFileTree(repo: string, ref: string, accessToken: string): Promise<IGitHubFileTree>
 
-  abstract getFileContent(
+  abstract getTextAtPaths(
     repo: string,
     ref: string,
-    path: string,
+    paths: string[],
     accessToken: string,
   ): Promise<string | null>
 

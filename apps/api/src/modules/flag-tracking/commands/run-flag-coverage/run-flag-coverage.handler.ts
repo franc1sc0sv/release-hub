@@ -28,6 +28,7 @@ import type { ICreateFlagHistoryEventData } from '../../interfaces/flag-history.
 import type { IRunFlagCoveragePreparation } from '../../interfaces/flag-tracking.interfaces'
 import { FlagCoverageSummaryType } from '../../types/flag-coverage-summary.type'
 import { FlagCoverageRunEvent } from '../../events/flag-coverage-run.event'
+import { splitRegistryPath } from '../../parsers/registry-paths'
 import { RunFlagCoverageCommand } from './run-flag-coverage.command'
 
 interface IResolvedFlagCoverageSource {
@@ -64,12 +65,14 @@ export class RunFlagCoverageHandler extends PreparedCommandHandler<
   protected async prepare(command: RunFlagCoverageCommand): Promise<IRunFlagCoveragePreparation> {
     const { repo, flagRegistryPath, accessToken, pullRequests } = await this.resolveSource(command)
 
+    const registryPaths = splitRegistryPath(flagRegistryPath)
+
     const branches = await this.gitHubClient.listBranches(repo, accessToken)
     const branchKeys: { branch: string; keys: string[] }[] = []
     const unionKeys = new Set<string>()
 
     for (const branch of branches) {
-      const content = await this.gitHubClient.getFileContent(repo, branch.name, flagRegistryPath, accessToken)
+      const content = await this.gitHubClient.getTextAtPaths(repo, branch.name, registryPaths, accessToken)
       if (content === null) continue
 
       const keys = this.flagRegistryParser.parseRegistry(content)
@@ -84,24 +87,19 @@ export class RunFlagCoverageHandler extends PreparedCommandHandler<
     const prRegistryDiffs: IRunFlagCoveragePreparation['prRegistryDiffs'] = []
     for (const pr of pullRequests) {
       const files = await this.gitHubClient.listPullRequestFiles(repo, pr.number, accessToken)
-      const registryFile = files.find((file) => file.filename === flagRegistryPath)
-      if (!registryFile || registryFile.patch === null) continue
-
-      const { added, removed } = this.flagRegistryParser.parsePatchDiff(registryFile.patch)
-      if (added.size === 0 && removed.size === 0) continue
+      const changes = this.flagRegistryParser.parsePullRequestFiles(files, flagRegistryPath)
+      if (changes.added.size === 0 && changes.removed.size === 0) continue
 
       prRegistryDiffs.push({
         pullRequestId: pr.id,
         prNumber: pr.number,
         featureId: pr.featureId,
-        added: [...added],
-        removed: [...removed],
+        changes,
       })
     }
 
     return {
       repo,
-      flagRegistryPath,
       unionKeys: [...unionKeys],
       defaultBranchKeys,
       branchKeys,
@@ -159,7 +157,7 @@ export class RunFlagCoverageHandler extends PreparedCommandHandler<
     }
 
     for (const diff of prepared.prRegistryDiffs) {
-      for (const key of diff.added) {
+      for (const [key, detectedFile] of diff.changes.added) {
         const trackedFlagId = trackedFlagIdByKey.get(key)
         if (!trackedFlagId) continue
 
@@ -177,7 +175,7 @@ export class RunFlagCoverageHandler extends PreparedCommandHandler<
               trackedFlagId,
               action: FlagAction.added,
               kind: FlagReferenceKind.DEFINITION,
-              detectedFile: prepared.flagRegistryPath,
+              detectedFile,
             },
             tx,
           )
@@ -188,13 +186,13 @@ export class RunFlagCoverageHandler extends PreparedCommandHandler<
             trackedFlagId,
             type: FlagHistoryEventType.detected_definition,
             prNumber: diff.prNumber,
-            detectedFile: prepared.flagRegistryPath,
+            detectedFile,
             source: FlagHistorySource.system,
           })
         }
       }
 
-      for (const key of diff.removed) {
+      for (const [key, detectedFile] of diff.changes.removed) {
         const trackedFlagId = trackedFlagIdByKey.get(key)
         if (!trackedFlagId) continue
 
@@ -212,7 +210,7 @@ export class RunFlagCoverageHandler extends PreparedCommandHandler<
               trackedFlagId,
               action: FlagAction.removed,
               kind: FlagReferenceKind.DEFINITION,
-              detectedFile: prepared.flagRegistryPath,
+              detectedFile,
             },
             tx,
           )
@@ -223,7 +221,7 @@ export class RunFlagCoverageHandler extends PreparedCommandHandler<
             trackedFlagId,
             type: FlagHistoryEventType.detected_definition,
             prNumber: diff.prNumber,
-            detectedFile: prepared.flagRegistryPath,
+            detectedFile,
             source: FlagHistorySource.system,
           })
         }
@@ -243,7 +241,7 @@ export class RunFlagCoverageHandler extends PreparedCommandHandler<
     summary.flagsTracked = prepared.unionKeys.length
     summary.branchesScanned = prepared.branchKeys.length
     summary.prChangesDetected = prepared.prRegistryDiffs.reduce(
-      (total, diff) => total + diff.added.length + diff.removed.length,
+      (total, diff) => total + diff.changes.added.size + diff.changes.removed.size,
       0,
     )
 

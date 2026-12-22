@@ -90,10 +90,11 @@
     "description": "Indica a Release Hub el archivo de tu repositorio donde se declaran los feature flags, para rastrear su uso entre ramas.",
     "registry": {
       "loading": "Cargando configuración guardada...",
-      "pathLabel": "Archivo de registro",
+      "pathLabel": "Archivos o carpetas de registro",
       "searchPlaceholder": "Buscar archivos...",
       "searching": "Buscando...",
-      "typeToSearch": "Escribe para buscar archivos en el repositorio.",
+      "typeToSearch": "Escribe para buscar archivos. Separa varios con comas y termina las carpetas con /.",
+      "useTyped": "Usar {{path}}",
       "noResults": "No se encontraron archivos coincidentes.",
       "branchLabel": "Rama",
       "branchPlaceholder": "Usa la rama predeterminada del repositorio",

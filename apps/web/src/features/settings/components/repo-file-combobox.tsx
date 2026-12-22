@@ -35,6 +35,8 @@ export function RepoFileCombobox({
   const { t } = useTranslation('settings')
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState(value)
+  const typedPaths = query.trim()
+  const offersTypedPaths = /[,/]/.test(typedPaths) && !results.includes(typedPaths)
 
   useEffect(() => {
     if (!open) return
@@ -87,6 +89,21 @@ export function RepoFileCombobox({
             )}
             {!searching && (
               <CommandGroup>
+                {offersTypedPaths && (
+                  <CommandItem
+                    value={typedPaths}
+                    onSelect={() => {
+                      onChange(typedPaths)
+                      setOpen(false)
+                    }}
+                    data-checked={typedPaths === value}
+                  >
+                    <FileCode className="size-3.5 text-muted-foreground" aria-hidden />
+                    <span className="truncate text-xs">
+                      {t('flagTracking.registry.useTyped', { path: typedPaths })}
+                    </span>
+                  </CommandItem>
+                )}
                 {results.map((path) => (
                   <CommandItem
                     key={path}

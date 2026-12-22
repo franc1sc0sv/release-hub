@@ -90,10 +90,11 @@
     "description": "Point Release Hub at the file in your repository where feature flags are declared, so it can track flag usage across branches.",
     "registry": {
       "loading": "Loading saved configuration...",
-      "pathLabel": "Registry file",
+      "pathLabel": "Registry files or folders",
       "searchPlaceholder": "Search files...",
       "searching": "Searching...",
-      "typeToSearch": "Type to search files in the repository.",
+      "typeToSearch": "Type to search files. Separate several with commas, and end a folder with /.",
+      "useTyped": "Use {{path}}",
       "noResults": "No matching files found.",
       "branchLabel": "Branch",
       "branchPlaceholder": "Defaults to the repository's default branch",

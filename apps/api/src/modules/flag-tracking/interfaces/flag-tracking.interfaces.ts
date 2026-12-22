@@ -54,9 +54,18 @@ export interface ITrackedFlagWithDetails extends ITrackedFlag {
   branchPresence: IFlagBranchPresence[]
 }
 
+export interface IRegistryPatchFile {
+  filename: string
+  patch: string | null
+}
+
+export interface IRegistryFlagChanges {
+  added: Map<string, string>
+  removed: Map<string, string>
+}
+
 export interface IRunFlagCoveragePreparation {
   repo: string
-  flagRegistryPath: string
   unionKeys: string[]
   defaultBranchKeys: string[]
   branchKeys: { branch: string; keys: string[] }[]
@@ -64,8 +73,7 @@ export interface IRunFlagCoveragePreparation {
     pullRequestId: string
     prNumber: number
     featureId: string | null
-    added: string[]
-    removed: string[]
+    changes: IRegistryFlagChanges
   }[]
 }
 
@@ -121,7 +129,6 @@ export interface IPerFlagCoveragePreparation {
   projectId: string
   key: string
   repo: string
-  flagRegistryPath: string
   presentInDefaultBranch: boolean
   branchKeys: { branch: string; present: boolean }[]
   prChanges: {
