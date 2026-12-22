@@ -48,6 +48,18 @@ interface IGitHubBranchCommitsGraphqlResponse {
   repository: Record<string, IGitHubGraphqlRef | null> | null
 }
 
+interface IGitHubGraphqlBlob {
+  text?: string | null
+}
+
+interface IGitHubGraphqlBlobOrTree extends IGitHubGraphqlBlob {
+  entries?: { object: IGitHubGraphqlBlob | null }[]
+}
+
+interface IGitHubTextAtPathsGraphqlResponse {
+  repository: Record<string, IGitHubGraphqlBlobOrTree | null> | null
+}
+
 const BRANCH_LIST_CACHE_TTL_MS = 60_000
 const MERGED_HEADS_CACHE_TTL_MS = 60_000
 const OPEN_HEADS_CACHE_TTL_MS = 60_000
@@ -692,10 +704,10 @@ export class GitHubClient extends IGitHubClient {
     }
   }
 
-  async getFileContent(
+  async getTextAtPaths(
     repo: string,
     ref: string,
-    path: string,
+    paths: string[],
     accessToken: string,
   ): Promise<string | null> {
     const [owner, repoName] = repo.split('/')
@@ -703,17 +715,33 @@ export class GitHubClient extends IGitHubClient {
       throw new AppException(`Invalid repo format: ${repo}`, ErrorCode.VALIDATION_ERROR)
     }
 
+    const variables: Record<string, string> = { owner, name: repoName }
+    paths.forEach((path, index) => {
+      variables[`p${index}`] = `${ref}:${path.replace(/\/+$/, '')}`
+    })
+    const query = `query GetTextAtPaths($owner: String!, $name: String!, ${paths
+      .map((_, index) => `$p${index}: String!`)
+      .join(', ')}) {
+      repository(owner: $owner, name: $name) {
+        ${paths
+          .map(
+            (_, index) =>
+              `p${index}: object(expression: $p${index}) { ... on Blob { text } ... on Tree { entries { object { ... on Blob { text } } } } }`,
+          )
+          .join('\n')}
+      }
+    }`
+
     const octokit = new Octokit({ auth: accessToken })
     try {
-      const response = await octokit.repos.getContent({ owner, repo: repoName, path, ref })
-      const data = response.data
-      if (Array.isArray(data) || data.type !== 'file' || typeof data.content !== 'string') {
-        return null
-      }
-      return Buffer.from(data.content, 'base64').toString('utf8')
+      const response = await octokit.graphql<IGitHubTextAtPathsGraphqlResponse>(query, variables)
+      const texts = Object.values(response.repository ?? {}).flatMap((node) => [
+        node?.text,
+        ...(node?.entries ?? []).map((entry) => entry.object?.text),
+      ])
+      const found = texts.filter((text): text is string => typeof text === 'string')
+      return found.length > 0 ? found.join('\n') : null
     } catch (error) {
-      const status = (error as { status?: number }).status
-      if (status === 404) return null
       this.mapOctokitError(error)
     }
   }

@@ -27,6 +27,7 @@ import { IFlagRegistryParser } from '../../interfaces/flag-registry-parser.abstr
 import type { IPerFlagCoveragePreparation, IReleaseFlagDecision } from '../../interfaces/flag-tracking.interfaces'
 import { TrackedFlagDetailType } from '../../types/tracked-flag-detail.type'
 import { buildTrackedFlagDetailType } from '../../types/flag-tracking.mappers'
+import { splitRegistryPath } from '../../parsers/registry-paths'
 import { RunFlagCoverageForFlagCommand } from './run-flag-coverage-for-flag.command'
 
 interface IResolvedPerFlagSource {
@@ -69,10 +70,10 @@ export class RunFlagCoverageForFlagHandler extends PreparedCommandHandler<
     const branchKeys: { branch: string; present: boolean }[] = []
 
     for (const branch of branches) {
-      const content = await this.gitHubClient.getFileContent(
+      const content = await this.gitHubClient.getTextAtPaths(
         source.repo,
         branch.name,
-        source.flagRegistryPath,
+        splitRegistryPath(source.flagRegistryPath),
         source.accessToken,
       )
       if (content === null) continue
@@ -89,32 +90,30 @@ export class RunFlagCoverageForFlagHandler extends PreparedCommandHandler<
 
     for (const pr of source.pullRequests) {
       const files = await this.gitHubClient.listPullRequestFiles(source.repo, pr.number, source.accessToken)
+      const { added, removed } = this.flagRegistryParser.parsePullRequestFiles(files, source.flagRegistryPath)
 
-      for (const file of files) {
-        if (file.patch === null) continue
-        if (file.filename !== source.flagRegistryPath) continue
+      const addedInFile = added.get(command.key)
+      if (addedInFile) {
+        prChanges.push({
+          pullRequestId: pr.id,
+          prNumber: pr.number,
+          featureId: pr.featureId,
+          action: FlagAction.added,
+          kind: FlagReferenceKind.DEFINITION,
+          detectedFile: addedInFile,
+        })
+      }
 
-        const { added, removed } = this.flagRegistryParser.parsePatchDiff(file.patch)
-        if (added.has(command.key)) {
-          prChanges.push({
-            pullRequestId: pr.id,
-            prNumber: pr.number,
-            featureId: pr.featureId,
-            action: FlagAction.added,
-            kind: FlagReferenceKind.DEFINITION,
-            detectedFile: source.flagRegistryPath,
-          })
-        }
-        if (removed.has(command.key)) {
-          prChanges.push({
-            pullRequestId: pr.id,
-            prNumber: pr.number,
-            featureId: pr.featureId,
-            action: FlagAction.removed,
-            kind: FlagReferenceKind.DEFINITION,
-            detectedFile: source.flagRegistryPath,
-          })
-        }
+      const removedFromFile = removed.get(command.key)
+      if (removedFromFile) {
+        prChanges.push({
+          pullRequestId: pr.id,
+          prNumber: pr.number,
+          featureId: pr.featureId,
+          action: FlagAction.removed,
+          kind: FlagReferenceKind.DEFINITION,
+          detectedFile: removedFromFile,
+        })
       }
     }
 
@@ -122,7 +121,6 @@ export class RunFlagCoverageForFlagHandler extends PreparedCommandHandler<
       projectId: source.projectId,
       key: command.key,
       repo: source.repo,
-      flagRegistryPath: source.flagRegistryPath,
       presentInDefaultBranch,
       branchKeys,
       prChanges,

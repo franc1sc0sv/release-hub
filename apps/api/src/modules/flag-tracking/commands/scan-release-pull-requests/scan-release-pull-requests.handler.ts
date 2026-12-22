@@ -61,32 +61,26 @@ export class ScanReleasePullRequestsHandler extends PreparedCommandHandler<
 
     for (const pr of source.pullRequests) {
       const files = await this.gitHubClient.listPullRequestFiles(source.repo, pr.number, source.accessToken)
-
-      for (const file of files) {
-        if (file.patch === null) continue
-        if (file.filename !== source.flagRegistryPath) continue
-
-        const { added, removed } = this.flagRegistryParser.parsePatchDiff(file.patch)
-        for (const key of added) {
-          detectedChanges.push({
-            pullRequestId: pr.id,
-            key,
-            action: FlagAction.added,
-            kind: FlagReferenceKind.DEFINITION,
-            detectedFile: source.flagRegistryPath,
-            featureId: pr.featureId,
-          })
-        }
-        for (const key of removed) {
-          detectedChanges.push({
-            pullRequestId: pr.id,
-            key,
-            action: FlagAction.removed,
-            kind: FlagReferenceKind.DEFINITION,
-            detectedFile: source.flagRegistryPath,
-            featureId: pr.featureId,
-          })
-        }
+      const { added, removed } = this.flagRegistryParser.parsePullRequestFiles(files, source.flagRegistryPath)
+      for (const [key, detectedFile] of added) {
+        detectedChanges.push({
+          pullRequestId: pr.id,
+          key,
+          action: FlagAction.added,
+          kind: FlagReferenceKind.DEFINITION,
+          detectedFile,
+          featureId: pr.featureId,
+        })
+      }
+      for (const [key, detectedFile] of removed) {
+        detectedChanges.push({
+          pullRequestId: pr.id,
+          key,
+          action: FlagAction.removed,
+          kind: FlagReferenceKind.DEFINITION,
+          detectedFile,
+          featureId: pr.featureId,
+        })
       }
     }
 
